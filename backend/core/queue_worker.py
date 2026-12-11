@@ -44,13 +44,31 @@ def perform_one() -> bool:
                 "UPDATE jobs SET status='failed', error=%s, completed_at=now() WHERE id=%s",
                 (exc.detail, job["id"]),
             )
+            _release_trial(conn, job)
         except Exception:
             log.exception("Job %s failed", job["id"])
             conn.execute(
                 "UPDATE jobs SET status='failed', error='Internal calculation error', completed_at=now() WHERE id=%s",
                 (job["id"],),
             )
+            _release_trial(conn, job)
         return True
+
+
+def _release_trial(conn, job):
+    """判分失败时把还停在 queued 的试样放回 recording，允许重新送评。"""
+    payload = job["payload"] if isinstance(job["payload"], dict) else {}
+    trial_id = payload.get("trial_id")
+    if trial_id is None:
+        return
+    try:
+        conn.execute(
+            "UPDATE trim_trials SET state='recording' WHERE id=%s AND state='queued' AND NOT EXISTS ("
+            "SELECT 1 FROM jobs WHERE kind=%s AND status='queued' AND payload->>'trial_id'=%s)",
+            (trial_id, job["kind"], str(trial_id)),
+        )
+    except Exception:
+        log.exception("Could not release trial %s after failed job", trial_id)
 
 
 def main():

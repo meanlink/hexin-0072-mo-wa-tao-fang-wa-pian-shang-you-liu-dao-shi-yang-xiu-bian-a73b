@@ -18,4 +18,31 @@ docker compose exec -T backend python -m scripts.seed_demo
 5. 复现同槽修订两端。5.0 mm 与 5.14 mm 的组合加入合格型。
 6. 管理员独立通过 `/archive` 归样并保留历次结果。
 
-对两段端点差、均值差、斜率和波动构成六维表示，使用 Isomap 两维流形和在嵌入空间的 k 近邻分类。48 条合成参考，模型判定和实际端高差同时成立可归样。服务为 Nginx、FastAPI、worker、PostgreSQL、Redis，领域状态和约束见 SQL 与 `backend/domain`。可在 db、redis 就绪后单独运行 `uvicorn main:app` 和 `python -m core.queue_worker`。环境见 `.env.example`。MIT License。
+## 倒坎与修边工签
+
+每端六个齿位依次登记。近端应一路升、远端应一路降；相邻两齿**逆着方向走超过 0.10 mm**
+即挂釉，判为倒坎。端差、形状都合格但某端有倒坎的片仍留在 `needs_trim`；顺坡片照常
+`checked` 归样。
+
+- 送评落库时把两端倒坎快照（`near_ledges` / `far_ledges`、齿位 `tooth_indices`、深度）
+  写入 `flow_predictions`，并开出**工签**（`trim_work_tags`，一个待修边修订一张）。
+- 工签写明本次磨哪一端（`side`）和该端有倒坎的齿位（`tooth_indices`，0 基；`tooth_numbers` 为 1 基）。
+  一次装夹只磨一端；两端都有倒坎时先磨倒坎更多的一端（近端一道深坎、远端两道浅坎的片
+  因此先磨远端），数量相同则先磨最深的一端。
+- 师傅照签在 `/trim` 登记（可回填自己的签号），记录 `ground_end` 与该端齿位，修订 +1、回到 `recording`。
+  磨完只录**磨过那一端**的新齿高，另一端沿用上一修订读数复测；未录磨过端就 `/assess` 会被挡下。
+- 复测若只剩另一端有坎，当前修订的工签自动指向那一端。旧签晚到的完工记录、重试重交，
+  都按幂等回放，不新增修边次数；新签照旧能用。
+- 查样 `GET /groove-trials/{id}` 返回处置、两端倒坎、当前/历史工签、`last_ground_end`
+  （按原试样即可查上一回实际磨的是哪一端）。整批查样 `GET /groove-batches?tile_code=TILE-J2&channel=1`
+  （别名 `/trim-batches`、`/tile-catalog/{code}/trials`）一次取齐这一批的处置和工签；
+  十二片各录齐两端后从首片送评到取齐在 1200 ms 内完成（本地实测约 0.3–0.7 s）。
+
+对两段端点差、均值差、斜率和波动构成六维表示，使用 Isomap 两维流形和在嵌入空间的 k 近邻分类。48 条合成参考，模型判定和实际端高差同时成立、且两端都没有倒坎才可归样。服务为 Nginx、FastAPI、worker、PostgreSQL、Redis，领域状态和约束见 SQL 与 `backend/domain`。可在 db、redis 就绪后单独运行 `uvicorn main:app` 和 `python -m core.queue_worker`。环境见 `.env.example`。MIT License。
+
+测试（无需系统级 PostgreSQL/Redis，嵌入式 PG + fakeredis）：
+
+```sh
+pip install -r backend/requirements-dev.txt
+cd backend && python -m pytest
+```

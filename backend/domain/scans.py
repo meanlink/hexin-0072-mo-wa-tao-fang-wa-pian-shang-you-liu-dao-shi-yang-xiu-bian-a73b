@@ -13,7 +13,23 @@ def record(conn,key,item,actor):
 
 
 def for_revision(conn,key,revision):
-    observations=conn.execute(
-        "SELECT endpoint, points_mm FROM flow_scans WHERE trial_id=%s AND revision=%s",(key,revision),
+    """取本次复测两端的有效曲线。
+
+    每次装夹只磨一端，磨完只录这一端的新齿高；另一端留到复测，沿用上一修订的
+    读数。因此逐端取“当前修订或更早修订里最新的一条”，当前修订新录的优先。
+    """
+    rows=conn.execute(
+        "SELECT DISTINCT ON (endpoint) endpoint, points_mm, revision FROM flow_scans "
+        "WHERE trial_id=%s AND revision<=%s ORDER BY endpoint, revision DESC, ctid DESC",
+        (key,revision),
     ).fetchall()
-    return {row["endpoint"]:row["points_mm"] for row in observations}
+    return {row["endpoint"]:row["points_mm"] for row in rows}
+
+
+def fresh_endpoints(conn,key,revision):
+    """本次修订里真正重新录过的一端（用于核对“磨完再录新齿高”）。"""
+    rows=conn.execute(
+        "SELECT DISTINCT endpoint FROM flow_scans WHERE trial_id=%s AND revision=%s",
+        (key,revision),
+    ).fetchall()
+    return {row["endpoint"] for row in rows}

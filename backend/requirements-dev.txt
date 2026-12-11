@@ -1,0 +1,7 @@
+# 测试依赖（应用本身只需要 requirements.txt；这些仅用于本地/CI 测试）
+# 嵌入式 PostgreSQL 自带 aarch64/x86_64 服务端二进制，无需系统安装 postgres
+embedded-postgres==18.6.3
+pytest==9.2.0
+pytest-asyncio==1.5.0
+httpx==0.29.0
+fakeredis==2.41.0

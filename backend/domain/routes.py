@@ -1,4 +1,4 @@
-from fastapi import APIRouter,Depends
+from fastapi import APIRouter,Depends,Query
 
 from core.access import allow
 from core.db import transaction
@@ -14,6 +14,30 @@ def lookup(code:Code,_=Depends(allow())):
         return tiles.detail(conn,code)
 
 
+@router.get("/groove-batches")
+@router.get("/groove-batch")
+@router.get("/trim-batches")
+def batch_report(
+    tile_code:Code|None=Query(None,alias="tile_code"),
+    channel:int|None=Query(None,ge=1,le=8),
+    _=Depends(allow()),
+):
+    """整批查样：一次取齐这一批十二片的处置和当前工签。"""
+    with transaction() as conn:
+        return reads.batch(conn,tile_code,channel)
+
+
+@router.get("/tile-catalog/{code}/batch")
+@router.get("/tile-catalog/{code}/trials")
+def tile_batch(
+    code:Code,
+    channel:int|None=Query(None,ge=1,le=8),
+    _=Depends(allow()),
+):
+    with transaction() as conn:
+        return reads.batch(conn,code,channel)
+
+
 @router.post("/tile-catalog/{code}/trials",status_code=201)
 def start(code:Code,body:ChannelEntry,user=Depends(allow("operator","admin"))):
     with transaction() as conn:
@@ -24,6 +48,19 @@ def start(code:Code,body:ChannelEntry,user=Depends(allow("operator","admin"))):
 def report(key:int,_=Depends(allow())):
     with transaction() as conn:
         return reads.trace(conn,key)
+
+
+@router.get("/groove-trials/{key}/work-tag")
+@router.get("/groove-trials/{key}/work-tags")
+def work_tag(key:int,_=Depends(allow())):
+    with transaction() as conn:
+        return reads.work_tag_history(conn,key)
+
+
+@router.get("/groove-trials/{key}/work-tag/current")
+def current_work_tag(key:int,_=Depends(allow())):
+    with transaction() as conn:
+        return reads.work_tag(conn,key)
 
 
 @router.post("/groove-trials/{key}/profiles",status_code=201)
